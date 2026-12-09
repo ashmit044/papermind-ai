@@ -45,6 +45,21 @@ def test_parse_raw_text():
     assert any("Abstract" in c.section_name for c in chunks)
 
 
+def test_parse_raw_text_excludes_references_from_retrieval_chunks():
+    parser = PaperParser(chunk_size=500, chunk_overlap=50)
+    text = """Abstract
+The proposed method improves retrieval quality.
+References
+[1] Example Author. An unrelated paper title. 2024.
+"""
+
+    metadata, chunks = parser.parse_raw_text(text)
+
+    assert any("improves retrieval quality" in chunk.text for chunk in chunks)
+    assert all("Example Author" not in chunk.text for chunk in chunks)
+    assert "References" not in metadata.sections
+
+
 def test_parse_pdf_uses_upload_name_when_pdf_has_no_title(tmp_path):
     pdf_path = tmp_path / "content-hash.pdf"
     document = fitz.open()

@@ -152,6 +152,7 @@ class PaperParser:
         detected_sections: set[str] = set()
 
         current_section = "Abstract / Intro"
+        in_references = False
 
         # Regex for detecting common academic headings
         section_pattern = re.compile(
@@ -166,6 +167,13 @@ class PaperParser:
             for line in lines:
                 match = section_pattern.search(line.strip())
                 if match:
+                    header = match.group(1).title()
+                    if header == "References":
+                        # Bibliography entries are poor retrieval evidence and
+                        # can overwhelm matches to the paper's actual findings.
+                        in_references = True
+                        break
+
                     # Finish the preceding section before changing its label;
                     # otherwise a short section can be incorrectly attributed
                     # to the next heading on the same page.
@@ -183,7 +191,6 @@ class PaperParser:
                         chunk_id += 1
                         current_paragraph = ""
 
-                    header = match.group(1).title()
                     current_section = header
                     detected_sections.add(header)
 
@@ -217,5 +224,8 @@ class PaperParser:
                 )
                 chunks.append(chunk)
                 chunk_id += 1
+
+            if in_references:
+                break
 
         return chunks, list(detected_sections)

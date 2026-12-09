@@ -35,3 +35,17 @@ def test_paper_summarizer_digest():
     assert digest["author"] == "Vaswani et al."
     assert len(digest["overview"]) > 0
     assert len(digest["key_insights"]) > 0
+
+
+def test_paper_summarizer_does_not_invent_missing_findings():
+    metadata = DocumentMetadata(
+        title="Sparse Paper", author="Unknown", page_count=1, sections=[]
+    )
+
+    digest = PaperSummarizer(metadata, []).generate_digest()
+
+    assert digest["key_insights"] == [
+        "No explicit contribution statements were identified in the extracted text."
+    ]
+    assert digest["methodology"] == "Not identified in the extracted paper text."
+    assert digest["limitations"] == "Not identified in the extracted paper text."

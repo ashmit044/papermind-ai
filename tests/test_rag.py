@@ -116,3 +116,33 @@ def test_rag_engine_flags_unknown_or_missing_inline_citations():
 
     assert "[unknown source]" in unknown
     assert "verifiable inline citation" in uncited
+
+
+def test_generation_instructions_require_direct_synthesis_instead_of_passage_repeats():
+    instructions = RAGEngine._answer_instructions().lower()
+
+    assert "answer the exact question first" in instructions
+    assert "paraphrase the evidence" in instructions
+    assert "problem it addresses" in instructions
+    assert "never invent a label" in instructions
+
+
+def test_generation_input_keeps_notes_separate_from_paper_evidence():
+    prompt = RAGEngine._format_generation_input(
+        "What is the main idea?", "[S1] The paper proposes a method.", ["My reminder"]
+    )
+
+    assert "Paper evidence (untrusted document text)" in prompt
+    assert "User-provided notes (unverified; not paper evidence)" in prompt
+    assert "Question to answer:\nWhat is the main idea?" in prompt
+
+
+def test_offline_mode_labels_evidence_as_excerpts_not_generated_answers():
+    engine = RAGEngine(StubVectorIndex([]), llm_provider="offline")
+    answer = engine._offline_synthesis(
+        "What is the main idea?",
+        "--- [S1 | Page 1 | Section: Abstract] ---\nThe paper proposes a method.",
+    )
+
+    assert answer.startswith("Offline evidence mode")
+    assert "Retrieved passages:" in answer
