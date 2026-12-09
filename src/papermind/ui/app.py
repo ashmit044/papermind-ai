@@ -13,6 +13,7 @@ if str(src_dir) not in sys.path:
 
 import streamlit as st
 
+from papermind.comparison import PaperComparison
 from papermind.config import config
 from papermind.embeddings import VectorIndex
 from papermind.graph import ConceptGraphExtractor
@@ -481,6 +482,121 @@ def render_concept_map(chunks):
         st.plotly_chart(figure, use_container_width=True)
 
 
+def get_paper_comparison(files):
+    """Parse and index a selected paper set once per uploaded document set."""
+    identifiers = [
+        f"{uploaded.name}:{document_fingerprint(uploaded.getvalue())}"
+        for uploaded in files
+    ]
+    comparison_key = document_fingerprint("|".join(identifiers).encode("utf-8"))
+    if (
+        st.session_state.get("comparison_key") == comparison_key
+        and "comparison" in st.session_state
+    ):
+        return st.session_state.comparison
+
+    parser = PaperParser()
+    uploaded_papers = []
+    used_titles = set()
+    for uploaded in files:
+        contents = uploaded.getvalue()
+        fallback_title = Path(uploaded.name).stem.replace("_", " ").strip()
+        try:
+            metadata, chunks = parser.parse_pdf_bytes(
+                contents, fallback_title=fallback_title or "Uploaded Paper"
+            )
+        except (OSError, ValueError) as error:
+            st.error(f"Could not read {uploaded.name}: {error}")
+            return None
+        title = metadata.title
+        if title.casefold() in used_titles:
+            title = f"{title} ({fallback_title or 'uploaded copy'})"
+            suffix = 2
+            base_title = title
+            while title.casefold() in used_titles:
+                title = f"{base_title} {suffix}"
+                suffix += 1
+        used_titles.add(title.casefold())
+        uploaded_papers.append((title, chunks))
+
+    try:
+        comparison = PaperComparison(uploaded_papers)
+    except ValueError as error:
+        st.error(f"Could not prepare this paper set: {error}")
+        return None
+    st.session_state.comparison_key = comparison_key
+    st.session_state.comparison = comparison
+    return st.session_state.comparison
+
+
+def render_comparison_workspace(files, selected_provider):
+    """Compare multiple papers with balanced, paper-labelled evidence."""
+    st.header("Compare research papers")
+    st.caption(
+        "Build a cross-paper evidence matrix. PaperMind retrieves passages from each "
+        "paper and keeps citations tied to their source document."
+    )
+    comparison = get_paper_comparison(files)
+    if comparison is None:
+        return
+    comparison.rag.llm_provider = selected_provider
+    st.caption(
+        f"{len(comparison.paper_titles)} papers indexed · "
+        "PDF contents are parsed in memory. Selected model providers may receive "
+        "retrieved passages from every paper."
+    )
+    with st.form("paper_comparison_form"):
+        question = st.text_input(
+            "Research question",
+            placeholder="How do these papers differ in their approach to model efficiency?",
+            max_chars=500,
+        )
+        passages_per_paper = st.slider(
+            "Evidence passages per paper", min_value=1, max_value=5, value=3
+        )
+        submitted = st.form_submit_button("Build comparison", type="primary")
+
+    if submitted:
+        if not question.strip():
+            st.warning("Enter a research question to compare these papers.")
+        else:
+            with st.status("Comparing evidence across the papers…", expanded=True):
+                response = comparison.compare(
+                    question, passages_per_paper=passages_per_paper
+                )
+            st.session_state.comparison_result = {
+                "key": st.session_state.comparison_key,
+                "question": response.query,
+                "answer": response.answer,
+                "sources": [source.model_dump() for source in response.sources],
+            }
+
+    result = st.session_state.get("comparison_result")
+    if result and result.get("key") == st.session_state.comparison_key:
+        st.markdown(result["answer"])
+        for source in result["sources"]:
+            source_title = source.get("source_title") or "Unknown paper"
+            with st.expander(
+                f"[{source['source_id']}] {source_title} · "
+                f"Page {source['page_num']} · {source['section_name']}"
+            ):
+                st.write(source["snippet"])
+        references = "\n".join(
+            f"- [{source['source_id']}] {source.get('source_title') or 'Unknown paper'}, "
+            f"page {source['page_num']}, {source['section_name']}"
+            for source in result["sources"]
+        )
+        st.download_button(
+            "Download comparison as Markdown",
+            f"# Research comparison\n\n"
+            f"**Question:** {result['question']}\n\n"
+            f"{result['answer']}\n\n## Sources\n{references}\n",
+            file_name="papermind_research_comparison.md",
+            mime="text/markdown",
+            key="download_paper_comparison",
+        )
+
+
 def main():
     st.sidebar.title("PaperMind")
     st.sidebar.caption("Your research workspace")
@@ -552,6 +668,25 @@ def main():
     st.sidebar.markdown("---")
     st.sidebar.subheader("Paper")
     uploaded_file = st.sidebar.file_uploader("Upload academic PDF", type=["pdf"])
+    comparison_files = st.sidebar.file_uploader(
+        "Compare papers (2–5 PDFs)",
+        type=["pdf"],
+        accept_multiple_files=True,
+        key="comparison_pdf_uploads",
+    )
+    if comparison_files and len(comparison_files) > 5:
+        st.sidebar.warning("Select no more than five papers per comparison.")
+    comparison_available = 2 <= len(comparison_files) <= 5
+    if comparison_files and len(comparison_files) < 2:
+        st.sidebar.caption("Add one more PDF to compare papers.")
+    if comparison_available:
+        workspace_mode = st.sidebar.radio(
+            "Research workspace",
+            ["Single paper", "Compare papers"],
+            key="research_workspace_mode",
+        )
+    else:
+        workspace_mode = "Single paper"
     use_sample = st.sidebar.checkbox(
         "Explore the synthetic demo paper", value=uploaded_file is None
     )
@@ -564,6 +699,10 @@ def main():
 
     st.title("PaperMind")
     st.caption("Your research copilot · answers grounded in the paper you choose")
+
+    if workspace_mode == "Compare papers":
+        render_comparison_workspace(comparison_files, selected_provider)
+        st.stop()
 
     if uploaded_file is not None or use_sample:
         parser = PaperParser()

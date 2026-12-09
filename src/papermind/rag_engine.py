@@ -22,6 +22,7 @@ class SourceRef(BaseModel):
     section_name: str
     similarity_score: float
     snippet: str
+    source_title: str | None = None
 
 
 class RAGResponse(BaseModel):
@@ -73,6 +74,7 @@ class RAGEngine:
                     page_num=chunk.page_num,
                     section_name=chunk.section_name,
                     similarity_score=round(score, 4),
+                    source_title=chunk.source_title,
                     snippet=(
                         chunk.text[:200] + "..."
                         if len(chunk.text) > 200
@@ -81,7 +83,9 @@ class RAGEngine:
                 )
             )
             context_str += (
-                f"\n--- [S{source_id} | Page {chunk.page_num} | "
+                f"\n--- [S{source_id}"
+                f"{f' | Paper: {chunk.source_title}' if chunk.source_title else ''}"
+                f" | Page {chunk.page_num} | "
                 f"Section: {chunk.section_name}] ---\n{chunk.text}\n"
             )
 
@@ -141,7 +145,7 @@ class RAGEngine:
     def _offline_synthesis(self, question: str, context: str) -> str:
         """Return relevant retrieved evidence with its stable source label."""
         source_blocks = re.findall(
-            r"--- \[(S\d+) \| Page \d+ \| Section: .*?\] ---\s*(.*?)(?=\n--- \[S\d+ \| Page |\Z)",
+            r"--- \[(S\d+)(?: \| Paper: .*?)? \| Page \d+ \| Section: .*?\] ---\s*(.*?)(?=\n--- \[S\d+(?: \| Paper: .*?)? \| Page |\Z)",
             context,
             flags=re.DOTALL,
         )

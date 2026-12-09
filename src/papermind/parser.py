@@ -27,6 +27,7 @@ class TextChunk(BaseModel):
     page_num: int
     section_name: str
     char_count: int
+    source_title: str | None = None
 
 
 class DocumentMetadata(BaseModel):

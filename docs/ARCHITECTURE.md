@@ -18,6 +18,9 @@ graph TD
     FAISS --> RAG
     RAG --> Answer[🤖 Grounded Answer + Source Citations]
 
+    PaperSet[📚 Multiple Research Papers] --> Comparison[⚖️ Balanced Cross-Paper Retrieval]
+    Comparison --> Matrix[📊 Comparative Answer + Per-Paper Citations]
+
     Chunks --> Summarizer[📌 Executive Paper Summarizer]
     Summarizer --> Digest[📄 Markdown / JSON Digest Report]
 
@@ -44,6 +47,7 @@ The dashboard parses uploaded PDF bytes in memory instead of persisting the orig
 ### 3. RAG Q&A Grounding (`papermind.rag_engine`)
 - Queries both indexes for candidate rankings and merges them with Reciprocal Rank Fusion, preserving page and section metadata.
 - Builds grounded context prompts with stable source labels, exact page number, and section attributions. Generated answers should cite those labels inline; unknown or omitted citations are flagged for review.
+- Cross-paper comparison adds each paper title to source metadata and interleaves ranked passages so one paper cannot monopolize the evidence budget. Citations retain paper, page, and section; the Streamlit workspace bounds a comparison set to five PDFs.
 - The digest workspace can request a structured research brief from the selected generative provider and expose its supporting passages for inspection. Offline mode does not claim to synthesize a brief.
 - Treats retrieved document text as untrusted input and instructs LLM providers not to follow instructions embedded in papers.
 - Supports pluggable backends:
