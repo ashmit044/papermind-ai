@@ -1,6 +1,7 @@
 """Unit tests for VectorIndex."""
 
 from papermind.embeddings import VectorIndex
+from papermind.hybrid_search import BM25Index
 from papermind.parser import TextChunk
 
 
@@ -40,3 +41,85 @@ def test_vector_index_build_and_search():
     top_chunk, score = results[0]
     assert "attention" in top_chunk.text.lower()
     assert score > 0.0
+
+
+def test_vector_search_fuses_dense_and_exact_keyword_rankings():
+    class StubModel:
+        def encode(self, _texts, **_kwargs):
+            return [[1.0, 0.0]]
+
+    class StubFaissIndex:
+        ntotal = 3
+
+        def search(self, _query, k):
+            assert k == 3
+            return ([[0.95, 0.80, 0.65]], [[0, 1, 2]])
+
+    chunks = [
+        TextChunk(
+            chunk_id=index,
+            text=text,
+            page_num=index + 1,
+            section_name="Results",
+            char_count=len(text),
+        )
+        for index, text in enumerate(
+            [
+                "The study demonstrates strong results.",
+                "The analysis reports findings across samples.",
+                "We apply XQ-17 spectrograph calibration to the detector.",
+            ]
+        )
+    ]
+    vector_index = VectorIndex.__new__(VectorIndex)
+    vector_index.model = StubModel()
+    vector_index.index = StubFaissIndex()
+    vector_index.chunks = chunks
+    vector_index.lexical_index = BM25Index([chunk.text for chunk in chunks])
+
+    results = vector_index.search("XQ-17 spectrograph calibration", top_k=1)
+
+    assert results[0][0].chunk_id == 2
+
+
+def test_question_reference_hits_return_original_citable_chunk():
+    class StubModel:
+        def encode(self, _texts, **_kwargs):
+            return [[1.0, 0.0]]
+
+    class StubFaissIndex:
+        ntotal = 4
+
+        def search(self, _query, k):
+            assert k == 4
+            return ([[0.99, 0.95, 0.2, 0.1]], [[1, 0, 2, 3]])
+
+    original = TextChunk(
+        chunk_id=14,
+        text="The proposed method combines retrieval and reranking.",
+        page_num=7,
+        section_name="Method",
+        char_count=55,
+    )
+    other = TextChunk(
+        chunk_id=15,
+        text="The evaluation uses three datasets.",
+        page_num=8,
+        section_name="Experiments",
+        char_count=35,
+    )
+    vector_index = VectorIndex.__new__(VectorIndex)
+    vector_index.model = StubModel()
+    vector_index.index = StubFaissIndex()
+    vector_index.chunks = [original, other]
+    vector_index.vector_to_chunk_indices = [0, 0, 1, 1]
+    vector_index.lexical_index = BM25Index(
+        [original.text, "What does the proposed method combine?", other.text, "How many datasets?"]
+    )
+
+    results = vector_index.search("What does the proposed method combine?", top_k=1)
+
+    assert len(results) == 1
+    assert results[0][0] is original
+    assert results[0][0].page_num == 7
+    assert "What does" not in results[0][0].text
