@@ -545,34 +545,76 @@ def render_comparison_workspace(files, selected_provider):
         "PDF contents are parsed in memory. Selected model providers may receive "
         "retrieved passages from every paper."
     )
-    with st.form("paper_comparison_form"):
-        question = st.text_input(
-            "Research question",
-            placeholder="How do these papers differ in their approach to model efficiency?",
-            max_chars=500,
+    research_task = st.radio(
+        "Research task",
+        ["Compare papers", "Verify a claim"],
+        horizontal=True,
+        key="paper_research_task",
+    )
+    offline_provider = selected_provider == "offline" or (
+        selected_provider == "openai" and not config.openai_api_key
+    )
+    if research_task == "Verify a claim" and offline_provider:
+        st.info(
+            "Offline mode can find relevant passages, but it cannot judge whether a "
+            "claim is supported. Select a configured generative model for verdicts."
         )
+    with st.form("paper_comparison_form"):
+        if research_task == "Compare papers":
+            research_prompt = st.text_input(
+                "Research question",
+                placeholder="How do these papers differ in their approach to model efficiency?",
+                max_chars=500,
+            )
+            submit_label = "Build comparison"
+        else:
+            research_prompt = st.text_area(
+                "Claim to check",
+                placeholder="The proposed method reduces memory use without lowering accuracy.",
+                max_chars=1000,
+            )
+            submit_label = "Find evidence for claim" if offline_provider else "Verify claim"
         passages_per_paper = st.slider(
             "Evidence passages per paper", min_value=1, max_value=5, value=3
         )
-        submitted = st.form_submit_button("Build comparison", type="primary")
+        submitted = st.form_submit_button(submit_label, type="primary")
 
     if submitted:
-        if not question.strip():
-            st.warning("Enter a research question to compare these papers.")
+        if not research_prompt.strip():
+            st.warning("Enter a research question or claim to check.")
         else:
-            with st.status("Comparing evidence across the papers…", expanded=True):
-                response = comparison.compare(
-                    question, passages_per_paper=passages_per_paper
-                )
+            status_label = (
+                "Comparing evidence across the papers…"
+                if research_task == "Compare papers"
+                else "Checking the claim against each paper…"
+            )
+            with st.status(status_label, expanded=True):
+                if research_task == "Compare papers":
+                    response = comparison.compare(
+                        research_prompt, passages_per_paper=passages_per_paper
+                    )
+                else:
+                    response = comparison.verify_claim(
+                        research_prompt, passages_per_paper=passages_per_paper
+                    )
             st.session_state.comparison_result = {
                 "key": st.session_state.comparison_key,
                 "question": response.query,
                 "answer": response.answer,
                 "sources": [source.model_dump() for source in response.sources],
+                "task": research_task,
+                "offline": offline_provider
+                or response.answer.startswith("Offline evidence mode"),
             }
 
     result = st.session_state.get("comparison_result")
-    if result and result.get("key") == st.session_state.comparison_key:
+    if (
+        result
+        and result.get("key") == st.session_state.comparison_key
+        and result.get("task") == research_task
+    ):
+        if result.get("task") == "Verify a claim" and result.get("offline"):
+            st.caption("Retrieved evidence only · no support verdict was generated.")
         st.markdown(result["answer"])
         for source in result["sources"]:
             source_title = source.get("source_title") or "Unknown paper"
@@ -586,12 +628,24 @@ def render_comparison_workspace(files, selected_provider):
             f"page {source['page_num']}, {source['section_name']}"
             for source in result["sources"]
         )
+        is_claim_check = result.get("task") == "Verify a claim"
+        document_heading = "Claim verification" if is_claim_check else "Research comparison"
+        download_label = (
+            "Download claim check as Markdown"
+            if is_claim_check
+            else "Download comparison as Markdown"
+        )
+        download_name = (
+            "papermind_claim_check.md"
+            if is_claim_check
+            else "papermind_research_comparison.md"
+        )
         st.download_button(
-            "Download comparison as Markdown",
-            f"# Research comparison\n\n"
+            download_label,
+            f"# {document_heading}\n\n"
             f"**Question:** {result['question']}\n\n"
             f"{result['answer']}\n\n## Sources\n{references}\n",
-            file_name="papermind_research_comparison.md",
+            file_name=download_name,
             mime="text/markdown",
             key="download_paper_comparison",
         )

@@ -50,7 +50,7 @@ streamlit run src/papermind/ui/app.py
 1. Upload two to five PDFs under **Compare papers** in the sidebar.
 2. Select **Compare papers** in the research workspace switcher.
 3. Enter a shared research question and choose how many evidence passages to retrieve from each paper.
-4. Review the comparison and expand citations to inspect each source passage, then download the result as Markdown.
+4. Choose **Compare papers** to build a matrix, or **Verify a claim** to check a statement against the selected papers. Expand citations to inspect each source passage, then download the result as Markdown.
 
 The comparison index is built in memory. When a generative provider is selected, retrieved passages from each uploaded paper are sent to that provider; offline mode returns cited evidence excerpts without synthesizing a comparison.
 
