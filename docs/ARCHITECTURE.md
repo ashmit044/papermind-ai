@@ -39,11 +39,12 @@ The dashboard parses uploaded PDF bytes in memory instead of persisting the orig
 
 ### 2. Embeddings & Vector Indexing (`papermind.embeddings`)
 - Powered by `sentence-transformers/all-MiniLM-L6-v2` producing 384-dimensional dense vectors.
-- Leverages **FAISS (`faiss-cpu`)** using Inner Product search over normalized embeddings (equivalent to Cosine Similarity).
+- Leverages **FAISS (`faiss-cpu`)** using Inner Product search over normalized embeddings (equivalent to Cosine Similarity), alongside a local BM25 index for exact-term retrieval.
 
 ### 3. RAG Q&A Grounding (`papermind.rag_engine`)
-- Queries FAISS index for top-$K$ semantic matches.
+- Queries both indexes for candidate rankings and merges them with Reciprocal Rank Fusion, preserving page and section metadata.
 - Builds grounded context prompts with stable source labels, exact page number, and section attributions. Generated answers should cite those labels inline; unknown or omitted citations are flagged for review.
+- The digest workspace can request a structured research brief from the selected generative provider and expose its supporting passages for inspection. Offline mode does not claim to synthesize a brief.
 - Treats retrieved document text as untrusted input and instructs LLM providers not to follow instructions embedded in papers.
 - Supports pluggable backends:
   - **Offline Synthesizer**: Fast standalone extraction without requiring API keys.

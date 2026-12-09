@@ -18,6 +18,10 @@ from papermind.embeddings import VectorIndex
 from papermind.graph import ConceptGraphExtractor
 from papermind.learning import PaperMemory
 from papermind.parser import PaperParser, document_fingerprint
+from papermind.query_references import (
+    QuestionReferenceError,
+    generate_question_references,
+)
 from papermind.rag_engine import RAGEngine
 from papermind.summarizer import PaperSummarizer
 from papermind.utils.exporter import DigestExporter
@@ -228,19 +232,15 @@ def sample_document_text() -> str:
     """
 
 
-def render_chat(meta, chunks, document_id, selected_provider, saved_notes):
+def render_chat(
+    meta, chunks, document_id, selected_provider, saved_notes, use_question_references
+):
     """Render the paper conversation as the primary, full-width workspace view."""
-    if (
-        "vector_index" not in st.session_state
-        or st.session_state.get("current_doc_id") != document_id
-    ):
-        with st.spinner("Preparing paper search…"):
-            idx_mgr = VectorIndex()
-            idx_mgr.build_index(chunks)
-            st.session_state.vector_index = idx_mgr
-            st.session_state.current_doc_id = document_id
+    vector_index = get_vector_index(
+        chunks, document_id, selected_provider, use_question_references
+    )
 
-    rag = RAGEngine(st.session_state.vector_index, llm_provider=selected_provider)
+    rag = RAGEngine(vector_index, llm_provider=selected_provider)
     history_key = f"paper_chat_{document_id}"
     st.session_state.setdefault(history_key, [])
     history = st.session_state[history_key]
@@ -329,8 +329,106 @@ def render_chat(meta, chunks, document_id, selected_provider, saved_notes):
                     st.markdown(f"- {note}")
 
 
-def render_digest(meta, chunks):
+def get_vector_index(
+    chunks, document_id, selected_provider="offline", use_question_references=False
+):
+    """Build and reuse the active paper's hybrid search index across views."""
+    index_key = (
+        f"{document_id}:{selected_provider if use_question_references else 'default'}"
+    )
+    if (
+        "vector_index" not in st.session_state
+        or st.session_state.get("vector_index_key") != index_key
+    ):
+        with st.spinner("Preparing paper search…"):
+            index = VectorIndex()
+            references = None
+            if use_question_references:
+                references_key = f"question_references_{document_id}_{selected_provider}"
+                try:
+                    references = st.session_state.get(references_key)
+                    if references is None:
+                        references = generate_question_references(
+                            chunks,
+                            provider=selected_provider,
+                            api_key=config.openai_api_key,
+                        )
+                        st.session_state[references_key] = references
+                except (QuestionReferenceError, ValueError) as error:
+                    st.warning(
+                        "Question references could not be generated. PaperMind will "
+                        f"continue with passage search. Details: {error}"
+                    )
+            index.build_index(chunks, question_references=references)
+            st.session_state.vector_index = index
+            st.session_state.vector_index_key = index_key
+    return st.session_state.vector_index
+
+
+def render_digest(
+    meta, chunks, document_id, selected_provider, use_question_references
+):
     """Render the paper summary and its export actions."""
+    st.markdown("### Evidence-backed AI brief")
+    if selected_provider == "offline" or (
+        selected_provider == "openai" and not config.openai_api_key
+    ):
+        st.info(
+            "Choose a configured OpenAI or Ollama model in the sidebar to generate "
+            "a synthesized brief with citations. Offline mode only retrieves excerpts."
+        )
+    else:
+        brief_key = f"ai_brief_{document_id}_{selected_provider}"
+        if st.button(
+            "Generate AI research brief",
+            key=f"generate_brief_{document_id}_{selected_provider}",
+            type="primary",
+        ):
+            vector_index = get_vector_index(
+                chunks, document_id, selected_provider, use_question_references
+            )
+            rag = RAGEngine(vector_index, llm_provider=selected_provider)
+            brief_question = (
+                "Create a concise, useful research brief with these headings: "
+                "Research question, Main idea and contribution, Method, Key findings, "
+                "and Limitations. Answer in your own words, explain what the findings "
+                "mean rather than copying the paper, and cite every factual claim with "
+                "the supplied source labels. If a section is not supported by the "
+                "evidence, say so explicitly."
+            )
+            with st.status("Synthesizing retrieved paper evidence…", expanded=True):
+                response = rag.query(brief_question, top_k=8)
+            st.session_state[brief_key] = {
+                "answer": response.answer,
+                "sources": [source.model_dump() for source in response.sources],
+            }
+
+        brief = st.session_state.get(brief_key)
+        if brief:
+            is_offline_fallback = brief["answer"].startswith("Offline evidence mode")
+            if is_offline_fallback:
+                st.warning(
+                    "A generative model did not answer this request; showing retrieved "
+                    "evidence instead. Check the selected provider and its availability."
+                )
+            st.markdown(brief["answer"])
+            for source in brief["sources"]:
+                with st.expander(
+                    f"[{source['source_id']}] Page {source['page_num']} · "
+                    f"{source['section_name']}"
+                ):
+                    st.write(source["snippet"])
+            if not is_offline_fallback:
+                st.download_button(
+                    "Download AI brief",
+                    f"# {meta.title}\n\n{brief['answer']}\n",
+                    file_name="papermind_research_brief.md",
+                    mime="text/markdown",
+                    key=f"download_brief_{document_id}_{selected_provider}",
+                )
+
+    st.markdown("---")
+    st.markdown("### Evidence-based digest")
     summarizer = PaperSummarizer(meta, chunks)
     digest = summarizer.generate_digest()
     st.markdown("### Executive digest")
@@ -394,13 +492,27 @@ def main():
 
     st.sidebar.markdown("---")
     st.sidebar.subheader("Answer settings")
+    provider_map = {
+        "Offline Synthesizer (Fast)": "offline",
+        "Ollama (Local Llama3)": "ollama",
+        "OpenAI GPT-3.5": "openai",
+    }
+    provider_names = list(provider_map)
+    configured_provider = (
+        config.llm_provider if config.llm_provider in provider_map.values() else "offline"
+    )
+    configured_index = next(
+        index
+        for index, provider_name in enumerate(provider_names)
+        if provider_map[provider_name] == configured_provider
+    )
     llm_option = st.sidebar.selectbox(
         "LLM Synthesis Backend",
-        ["Offline Synthesizer (Fast)", "Ollama (Local Llama3)", "OpenAI GPT-3.5"],
-        index=0,
+        provider_names,
+        index=configured_index,
         help=(
-            "Offline mode retrieves evidence and answers immediately with excerpts. "
-            "Ollama or OpenAI can compose fuller responses when configured."
+            "Offline mode returns relevant evidence excerpts. Select a configured "
+            "generative model to get a direct, synthesized answer."
         ),
     )
     if llm_option == "Offline Synthesizer (Fast)":
@@ -409,6 +521,11 @@ def main():
         st.sidebar.warning(
             "OPENAI_API_KEY is not configured; answers will use offline evidence mode."
         )
+    elif llm_option == "Ollama (Local Llama3)":
+        st.sidebar.caption(
+            "Requires a running local Ollama server with the llama3 model; "
+            "otherwise PaperMind falls back to evidence excerpts."
+        )
 
     provider_map = {
         "Offline Synthesizer (Fast)": "offline",
@@ -416,6 +533,21 @@ def main():
         "OpenAI GPT-3.5": "openai",
     }
     selected_provider = provider_map[llm_option]
+    references_provider_ready = selected_provider == "ollama" or (
+        selected_provider == "openai" and bool(config.openai_api_key)
+    )
+    use_question_references = st.sidebar.checkbox(
+        "Improve search with generated questions",
+        value=False,
+        disabled=not references_provider_ready,
+        help=(
+            "Creates likely reader questions for each passage and indexes them as "
+            "search aliases. Source text is sent to the selected model provider; "
+            "citations still point to the original passages."
+        ),
+    )
+    if not references_provider_ready:
+        st.sidebar.caption("Select a configured OpenAI or Ollama provider to enable this option.")
 
     st.sidebar.markdown("---")
     st.sidebar.subheader("Paper")
@@ -517,9 +649,22 @@ def main():
         )
 
         if workspace_view == "Chat":
-            render_chat(meta, chunks, document_id, selected_provider, saved_notes)
+            render_chat(
+                meta,
+                chunks,
+                document_id,
+                selected_provider,
+                saved_notes,
+                use_question_references,
+            )
         elif workspace_view == "Paper digest":
-            render_digest(meta, chunks)
+            render_digest(
+                meta,
+                chunks,
+                document_id,
+                selected_provider,
+                use_question_references,
+            )
         else:
             render_concept_map(chunks)
 

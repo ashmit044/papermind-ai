@@ -59,3 +59,9 @@ PAPERMIND_CHUNK_SIZE=500
 PAPERMIND_CHUNK_OVERLAP=50
 OPENAI_API_KEY=your_key_here
 ```
+
+`offline` is an evidence-excerpt mode, not a generative model. To get direct answers
+composed in natural language, set `PAPERMIND_LLM_PROVIDER=openai` and provide an API
+key, or choose `ollama` and run the local Ollama server with the `llama3` model. The
+UI defaults to the provider configured here. If a selected model is unavailable,
+PaperMind falls back to evidence excerpts.

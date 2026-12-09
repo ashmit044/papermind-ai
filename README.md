@@ -30,8 +30,9 @@ Whether you prefer a terminal command-line tool with rich formatting or a sleek 
 
 - 📑 **Smart PDF Structure Extraction**: Uses `PyMuPDF` (`fitz`) to parse academic paper sections (*Abstract, Intro, Methods, Experiments, Conclusion*), removing headers/footers and splitting text into overlapping semantic chunks.
 - 🛡️ **Safer PDF Handling**: Uploaded PDF originals are parsed in memory rather than persisted in the local cache. Selected model providers may receive retrieved passages and relevant saved notes for answer generation.
-- ⚡ **Local Dense Vector Retrieval (RAG)**: Indexes text chunks with `sentence-transformers/all-MiniLM-L6-v2` and `FAISS` for cosine similarity search with exact page and section citations.
+- ⚡ **Hybrid Retrieval (RAG)**: Combines `FAISS` semantic search with an in-memory BM25 keyword index using Reciprocal Rank Fusion. Semantic matches find related ideas while lexical matches preserve exact acronyms, identifiers, and technical terminology; citations retain page and section metadata.
 - 🔎 **Traceable RAG Answers**: Answers cite retrieved passages inline (`[S1]`), mapped to page and section snippets; missing or unknown citations are clearly flagged.
+- 📝 **On-demand AI Research Brief**: With a configured generative model, create and download a structured, citation-backed brief covering a paper's research question, contribution, method, findings, and limitations. Offline mode stays explicitly excerpt-based.
 - 🧠 **Paper-scoped memory**: Save your own notes or corrections per paper. Relevant notes can supplement configured model providers, remain visibly separate from paper citations, and are stored locally; this is retrieval memory, not model training.
 - 📌 **Executive Paper Summaries**: Generates structured executive digests including key takeaways, methodological novelty, and research limitations.
 - 🕸️ **Interactive Concept Knowledge Graph**: Extracts domain concepts and entities into an interactive `NetworkX` & `Plotly` network graph showing central themes and co-occurrence nodes.
@@ -89,6 +90,12 @@ Copy `.env.example` to `.env` if you want to use custom LLM providers like OpenA
 cp .env.example .env
 ```
 
+The default `offline` provider is intentionally extractive: it surfaces relevant
+passages and does not generate a conversational answer. For synthesized answers,
+set `PAPERMIND_LLM_PROVIDER=openai` with `OPENAI_API_KEY`, or use
+`PAPERMIND_LLM_PROVIDER=ollama` with a running local Ollama server and the `llama3`
+model. The web UI will select the configured provider by default.
+
 ---
 
 ## 🚀 Quickstart & Usage
@@ -134,8 +141,8 @@ graph LR
 ```
 
 1. **PDF Processing**: `PaperParser` reads PDF byte streams, detects academic section headings via regex, and creates overlapping `TextChunk` models with page metadata.
-2. **Dense Vector Indexing**: `VectorIndex` computes 384-dimensional normalized vector embeddings using `all-MiniLM-L6-v2` and adds them to a flat inner-product `FAISS` index.
-3. **Retrieval & Synthesis**: `RAGEngine` retrieves top-$K$ semantic matches, constructs grounded context prompts with page attributions, and synthesizes accurate answers.
+2. **Hybrid Indexing**: `VectorIndex` computes 384-dimensional normalized embeddings for the `FAISS` index and builds a local BM25 index over the same chunks. Reciprocal Rank Fusion merges the two ranked lists without comparing their different score scales.
+3. **Retrieval & Synthesis**: `RAGEngine` retrieves top-$K$ hybrid matches, constructs grounded context prompts with page attributions, and synthesizes answers.
 4. **Graph Construction**: `ConceptGraphExtractor` identifies entity co-occurrences and builds node centrality graphs rendered via Plotly.
 
 ---
