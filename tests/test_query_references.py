@@ -17,7 +17,10 @@ def _chunk(chunk_id: int, text: str) -> TextChunk:
 
 
 def test_generated_questions_align_with_source_chunks(monkeypatch):
-    chunks = [_chunk(0, "The method uses contrastive learning."), _chunk(1, "Accuracy improved.")]
+    chunks = [
+        _chunk(0, "The method uses contrastive learning."),
+        _chunk(1, "Accuracy improved."),
+    ]
     monkeypatch.setattr(
         "papermind.query_references._complete",
         lambda *_args: json.dumps(
@@ -47,7 +50,9 @@ def test_openai_question_references_require_api_key():
 
 
 def test_invalid_model_json_fails_clearly(monkeypatch):
-    monkeypatch.setattr("papermind.query_references._complete", lambda *_args: "not json")
+    monkeypatch.setattr(
+        "papermind.query_references._complete", lambda *_args: "not json"
+    )
 
     with pytest.raises(ValueError, match="invalid JSON"):
         generate_question_references([_chunk(0, "Example text")], provider="ollama")

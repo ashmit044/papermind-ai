@@ -345,7 +345,9 @@ def get_vector_index(
             index = VectorIndex()
             references = None
             if use_question_references:
-                references_key = f"question_references_{document_id}_{selected_provider}"
+                references_key = (
+                    f"question_references_{document_id}_{selected_provider}"
+                )
                 try:
                     references = st.session_state.get(references_key)
                     if references is None:
@@ -573,7 +575,9 @@ def render_comparison_workspace(files, selected_provider):
                 placeholder="The proposed method reduces memory use without lowering accuracy.",
                 max_chars=1000,
             )
-            submit_label = "Find evidence for claim" if offline_provider else "Verify claim"
+            submit_label = (
+                "Find evidence for claim" if offline_provider else "Verify claim"
+            )
         passages_per_paper = st.slider(
             "Evidence passages per paper", min_value=1, max_value=5, value=3
         )
@@ -629,7 +633,9 @@ def render_comparison_workspace(files, selected_provider):
             for source in result["sources"]
         )
         is_claim_check = result.get("task") == "Verify a claim"
-        document_heading = "Claim verification" if is_claim_check else "Research comparison"
+        document_heading = (
+            "Claim verification" if is_claim_check else "Research comparison"
+        )
         download_label = (
             "Download claim check as Markdown"
             if is_claim_check
@@ -669,7 +675,9 @@ def main():
     }
     provider_names = list(provider_map)
     configured_provider = (
-        config.llm_provider if config.llm_provider in provider_map.values() else "offline"
+        config.llm_provider
+        if config.llm_provider in provider_map.values()
+        else "offline"
     )
     configured_index = next(
         index
@@ -717,7 +725,9 @@ def main():
         ),
     )
     if not references_provider_ready:
-        st.sidebar.caption("Select a configured OpenAI or Ollama provider to enable this option.")
+        st.sidebar.caption(
+            "Select a configured OpenAI or Ollama provider to enable this option."
+        )
 
     st.sidebar.markdown("---")
     st.sidebar.subheader("Paper")

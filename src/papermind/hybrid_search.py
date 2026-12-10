@@ -47,11 +47,14 @@ class BM25Index:
                 frequency = frequencies.get(term, 0)
                 if not frequency:
                     continue
-                length_norm = 1 - self.b + self.b * document_length / max(
-                    self.average_length, 1
+                length_norm = (
+                    1 - self.b + self.b * document_length / max(self.average_length, 1)
                 )
-                score += self.idf[term] * frequency * (self.k1 + 1) / (
-                    frequency + self.k1 * length_norm
+                score += (
+                    self.idf[term]
+                    * frequency
+                    * (self.k1 + 1)
+                    / (frequency + self.k1 * length_norm)
                 )
             scores.append(score)
         return scores

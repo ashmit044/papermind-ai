@@ -19,7 +19,9 @@ def generate_question_references(
     questions are search aliases; callers must keep citations tied to ``chunks``.
     """
     if provider not in {"openai", "ollama"}:
-        raise ValueError("Question references require a configured OpenAI or Ollama model.")
+        raise ValueError(
+            "Question references require a configured OpenAI or Ollama model."
+        )
     if provider == "openai" and not api_key:
         raise ValueError("Set OPENAI_API_KEY before generating question references.")
 
@@ -27,7 +29,8 @@ def generate_question_references(
     for batch_start in range(0, len(chunks), 8):
         batch = chunks[batch_start : batch_start + 8]
         passages = "\n\n".join(
-            f'<passage id="{index}">\n{chunk.text}\n</passage>' for index, chunk in enumerate(batch)
+            f'<passage id="{index}">\n{chunk.text}\n</passage>'
+            for index, chunk in enumerate(batch)
         )
         prompt = (
             "For each passage, write up to three concise questions that a reader may ask "
@@ -41,11 +44,15 @@ def generate_question_references(
         try:
             payload = json.loads(response_text)
         except (TypeError, json.JSONDecodeError) as error:
-            raise ValueError("The model returned invalid JSON for question references.") from error
+            raise ValueError(
+                "The model returned invalid JSON for question references."
+            ) from error
 
         items = payload.get("references") if isinstance(payload, dict) else None
         if not isinstance(items, list):
-            raise QuestionReferenceError("The model response is missing a references list.")
+            raise QuestionReferenceError(
+                "The model response is missing a references list."
+            )
         for item in items:
             if not isinstance(item, dict):
                 continue

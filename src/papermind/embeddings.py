@@ -38,7 +38,9 @@ class VectorIndex:
             logger.warning("Empty chunk list provided for indexing.")
             return
         if question_references is not None and len(question_references) != len(chunks):
-            raise ValueError("Question references must contain one list per source chunk.")
+            raise ValueError(
+                "Question references must contain one list per source chunk."
+            )
 
         self.chunks = chunks
         self.vector_to_chunk_indices = []

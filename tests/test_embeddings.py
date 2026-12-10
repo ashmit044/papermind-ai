@@ -114,7 +114,12 @@ def test_question_reference_hits_return_original_citable_chunk():
     vector_index.chunks = [original, other]
     vector_index.vector_to_chunk_indices = [0, 0, 1, 1]
     vector_index.lexical_index = BM25Index(
-        [original.text, "What does the proposed method combine?", other.text, "How many datasets?"]
+        [
+            original.text,
+            "What does the proposed method combine?",
+            other.text,
+            "How many datasets?",
+        ]
     )
 
     results = vector_index.search("What does the proposed method combine?", top_k=1)

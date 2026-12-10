@@ -109,7 +109,10 @@ def test_claim_check_retrieves_the_raw_claim_and_preserves_paper_sources():
 
     assert response.query == "The method reduces memory use."
     assert index.queries == ["The method reduces memory use."]
-    assert [source.source_title for source in response.sources] == ["Paper A", "Paper B"]
+    assert [source.source_title for source in response.sources] == [
+        "Paper A",
+        "Paper B",
+    ]
     assert "Retrieved passages:" in response.answer
 
 

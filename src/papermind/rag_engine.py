@@ -62,7 +62,9 @@ class RAGEngine:
 
         if progress_callback:
             progress_callback("Searching the paper for relevant passages…")
-        search_query = retrieval_query.strip() if retrieval_query is not None else question
+        search_query = (
+            retrieval_query.strip() if retrieval_query is not None else question
+        )
         if not search_query:
             raise ValueError("Retrieval query must not be empty.")
         matches = self.vector_index.search(search_query, top_k=top_k)
