@@ -1,8 +1,46 @@
 """Unit tests for VectorIndex."""
 
+import pytest
+
 from papermind.embeddings import VectorIndex
 from papermind.hybrid_search import BM25Index
 from papermind.parser import TextChunk
+
+
+@pytest.mark.parametrize("failure", ["empty", "encoding"])
+def test_rebuild_clears_previous_document_on_failure(failure):
+    class StubModel:
+        fail = False
+
+        def encode(self, texts, **_kwargs):
+            if self.fail:
+                raise RuntimeError("encoding failed")
+            return [[1.0, 0.0] for _ in texts]
+
+    chunk = TextChunk(
+        chunk_id=0,
+        text="Private source passage.",
+        page_num=1,
+        section_name="Results",
+        char_count=23,
+    )
+    index = VectorIndex.__new__(VectorIndex)
+    index.model = StubModel()
+    index.dimension = 2
+    index.build_index([chunk])
+
+    if failure == "empty":
+        index.build_index([])
+    else:
+        index.model.fail = True
+        with pytest.raises(RuntimeError, match="encoding failed"):
+            index.build_index([chunk])
+
+    assert index.index is None
+    assert index.chunks == []
+    assert index.vector_to_chunk_indices == []
+    assert index.lexical_index.scores("Private") == []
+    assert index.search("Private") == []
 
 
 def test_vector_index_build_and_search():

@@ -26,6 +26,7 @@ class VectorIndex:
 
         self.index: faiss.IndexFlatIP | None = None
         self.chunks: list[TextChunk] = []
+        self.vector_to_chunk_indices: list[int] = []
         self.lexical_index = BM25Index([])
 
     def build_index(
@@ -34,6 +35,11 @@ class VectorIndex:
         question_references: list[list[str]] | None = None,
     ) -> None:
         """Index source passages and optional generated question aliases."""
+        # A failed or empty rebuild must not expose passages from the previous document.
+        self.index = None
+        self.chunks = []
+        self.vector_to_chunk_indices = []
+        self.lexical_index = BM25Index([])
         if not chunks:
             logger.warning("Empty chunk list provided for indexing.")
             return
@@ -42,18 +48,17 @@ class VectorIndex:
                 "Question references must contain one list per source chunk."
             )
 
-        self.chunks = chunks
-        self.vector_to_chunk_indices = []
+        vector_to_chunk_indices = []
         texts = []
         for chunk_index, chunk in enumerate(chunks):
             texts.append(chunk.text)
-            self.vector_to_chunk_indices.append(chunk_index)
+            vector_to_chunk_indices.append(chunk_index)
             if question_references is not None:
                 for reference in question_references[chunk_index]:
                     if isinstance(reference, str) and reference.strip():
                         texts.append(reference.strip())
-                        self.vector_to_chunk_indices.append(chunk_index)
-        self.lexical_index = BM25Index(texts)
+                        vector_to_chunk_indices.append(chunk_index)
+        lexical_index = BM25Index(texts)
 
         logger.info(f"Generating embeddings for {len(texts)} document chunks...")
         embeddings = self.model.encode(
@@ -62,8 +67,12 @@ class VectorIndex:
         embeddings_np = np.array(embeddings, dtype=np.float32)
 
         # Inner Product on normalized vectors equals Cosine Similarity
-        self.index = faiss.IndexFlatIP(self.dimension)
-        self.index.add(embeddings_np)
+        index = faiss.IndexFlatIP(self.dimension)
+        index.add(embeddings_np)
+        self.index = index
+        self.chunks = chunks
+        self.vector_to_chunk_indices = vector_to_chunk_indices
+        self.lexical_index = lexical_index
 
         logger.info(
             f"Successfully built FAISS index with {self.index.ntotal} vectors (dim={self.dimension})"
